@@ -68,6 +68,37 @@ enum KeymapUploadProtocol {
         return crc ^ 0xFFFFFFFF
     }
 
+    /// Response timeout in ms for a request packet, chosen by its opcode
+    /// (byte 0). COMMIT and ERASE make flash-backed firmware erase/program
+    /// flash (hundreds of ms on STM32F4; radio-timeslot paced on nRF52840,
+    /// up to ~1 s while BLE-connected), so they get 5 s; BEGIN, CHUNK, CAPS
+    /// and anything unknown keep 1 s.
+    static let defaultResponseTimeoutMs: Int32 = 1000
+    static let flashResponseTimeoutMs: Int32 = 5000
+
+    static func responseTimeoutMs(forRequest packet: [UInt8]) -> Int32 {
+        switch packet.first {
+        case Opcode.commit.rawValue, Opcode.erase.rawValue: flashResponseTimeoutMs
+        default: defaultResponseTimeoutMs
+        }
+    }
+
+    /// Checks that `response` is an ack for `request`: status byte 0 is OK
+    /// and byte 1 echoes the request's opcode (firmware
+    /// `smkKeymapDispatchPacket` sets `response[1] = opcode`). A mismatched
+    /// echo means a stale or foreign response, which must not count as
+    /// success. Throws `.nak` for a short or non-OK response and
+    /// `.responseMismatch` for a wrong opcode echo.
+    static func validate(response: [UInt8], forRequest request: [UInt8]) throws {
+        guard response.count >= 2, isAck(response) else {
+            throw DeviceTransportError.nak
+        }
+        guard let opcode = request.first, response[1] == opcode else {
+            throw DeviceTransportError.responseMismatch(
+                expected: request.first ?? 0, got: response[1])
+        }
+    }
+
     static func isAck(_ response: [UInt8]) -> Bool {
         response.first == 0x00
     }
