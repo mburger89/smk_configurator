@@ -88,9 +88,10 @@ final class USBRawHIDTransport: DeviceTransport {
                 // inconsistency — verify against real hardware). Always
                 // return exactly the last packet.count bytes actually
                 // read, regardless of which case this turns out to be.
+                let timeoutMs = KeymapUploadProtocol.responseTimeoutMs(forRequest: packet)
                 var readBuffer = [UInt8](repeating: 0, count: packet.count + 1)
                 let readCount = Int(readBuffer.withUnsafeMutableBufferPointer { ptr in
-                    hid_read_timeout(device, ptr.baseAddress, ptr.count, 1000)
+                    hid_read_timeout(device, ptr.baseAddress, ptr.count, timeoutMs)
                 })
                 guard readCount > 0 else {
                     continuation.resume(throwing: DeviceTransportError.noDeviceFound)

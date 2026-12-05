@@ -41,7 +41,7 @@ struct BinaryFormatAgreementTests {
             switch self {
             case .noArrayLiteral:
                 return "DefaultKeymapGenerated.swift no longer contains " +
-                    "\"let defaultKeymapBytes: [UInt8] = [\" -- generator output shape changed"
+                    "\"let defaultKeymapBytes: [UInt8] | InlineArray<N, UInt8> = [\" -- generator output shape changed"
             case .noElseBranch:
                 return "DefaultKeymapGenerated.swift has no \"#else\" branch -- the generator " +
                     "emits one #if chain over every board and the #else is smk_kbd, the board " +
@@ -99,7 +99,12 @@ struct BinaryFormatAgreementTests {
             throw FixtureError.noElseBranch
         }
         let afterElse = text[elseRange.upperBound...]
-        guard let markerRange = afterElse.range(of: "let defaultKeymapBytes: [UInt8] = [") else {
+        // Accepts both the old `[UInt8]` declaration and the current
+        // `InlineArray<N, UInt8>` one.
+        guard let markerRange = afterElse.range(
+            of: #"let defaultKeymapBytes: (?:\[UInt8\]|InlineArray<\s*\d+\s*,\s*UInt8\s*>) = \["#,
+            options: .regularExpression
+        ) else {
             throw FixtureError.noArrayLiteral
         }
         let afterMarker = afterElse[markerRange.upperBound...]

@@ -99,12 +99,17 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\accesskit-flags.txt"
 
       - name: Build
+        # Every step's flags define _ALLOW_COMPILER_AND_STL_VERSION_MISMATCH: the
+        # runner image's MSVC 14.52 STL (image 20261123) static-asserts "expected
+        # Clang 22 or newer", and Swift 6.4.0's bundled Clang is older. That define
+        # is the STL's own documented opt-out (yvals_core.h STL1000). Drop it
+        # once the Swift toolchain's Clang is 22 or later.
         # Three attempts: the Windows compiler has crashed mid-build with an
         # illegal instruction. Whether a retry after evicting the module
         # cache helps is unmeasured -- the old loop read $LASTEXITCODE after
         # Start-Process, which never sets it, so it never saw a failure.
         run: |
-          $flags = @("-Xcc", "-I$env:SDL3_INCLUDE", "-Xswiftc", "-L$env:SDL3_LIB",
+          $flags = @("-Xcc", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", "-Xcc", "-I$env:SDL3_INCLUDE", "-Xswiftc", "-L$env:SDL3_LIB",
                      "-Xcc", "-I$env:HIDAPI_INCLUDE", "-Xswiftc", "-L$env:HIDAPI_LIB") +
                    @(Get-Content "$env:RUNNER_TEMP\accesskit-flags.txt")
           $code = 1
@@ -125,7 +130,7 @@ jobs:
         # env-gated and reports skipped; BinaryFormatAgreement skips without
         # the firmware checkout.
         run: |
-          $flags = @("-Xcc", "-I$env:SDL3_INCLUDE", "-Xswiftc", "-L$env:SDL3_LIB",
+          $flags = @("-Xcc", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", "-Xcc", "-I$env:SDL3_INCLUDE", "-Xswiftc", "-L$env:SDL3_LIB",
                      "-Xcc", "-I$env:HIDAPI_INCLUDE", "-Xswiftc", "-L$env:HIDAPI_LIB") +
                    @(Get-Content "$env:RUNNER_TEMP\accesskit-flags.txt")
           swift build --build-tests @flags
@@ -138,7 +143,7 @@ jobs:
         # own scratch path.
         run: |
           $env:SMK_UI_FREE = "1"
-          $flags = @("-Xcc", "-I$env:HIDAPI_INCLUDE", "-Xswiftc", "-L$env:HIDAPI_LIB")
+          $flags = @("-Xcc", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", "-Xcc", "-I$env:HIDAPI_INCLUDE", "-Xswiftc", "-L$env:HIDAPI_LIB")
           swift build --build-tests --scratch-path .build-ui-free @flags
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           swift test --scratch-path .build-ui-free @flags
@@ -149,7 +154,7 @@ jobs:
         # 1 MB main thread is too small for the window's build and layout.
         # llvm-readobj ships with the Swift toolchain.
         run: |
-          $flags = @("-Xcc", "-I$env:SDL3_INCLUDE", "-Xswiftc", "-L$env:SDL3_LIB",
+          $flags = @("-Xcc", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", "-Xcc", "-I$env:SDL3_INCLUDE", "-Xswiftc", "-L$env:SDL3_LIB",
                      "-Xcc", "-I$env:HIDAPI_INCLUDE", "-Xswiftc", "-L$env:HIDAPI_LIB") +
                    @(Get-Content "$env:RUNNER_TEMP\accesskit-flags.txt")
           $bin = (swift build @flags --show-bin-path | Select-Object -Last 1).Trim()
@@ -165,7 +170,7 @@ jobs:
         # in MacroStepEditor's witness thunk (gap MG-27); debug builds. Not
         # yet known for x64, so fall back to a debug package with a warning.
         run: |
-          $flags = @("-Xcc", "-I$env:SDL3_INCLUDE", "-Xswiftc", "-L$env:SDL3_LIB",
+          $flags = @("-Xcc", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", "-Xcc", "-I$env:SDL3_INCLUDE", "-Xswiftc", "-L$env:SDL3_LIB",
                      "-Xcc", "-I$env:HIDAPI_INCLUDE", "-Xswiftc", "-L$env:HIDAPI_LIB") +
                    @(Get-Content "$env:RUNNER_TEMP\accesskit-flags.txt")
           $dlls = @($env:SDL3_LIB, "${{ github.workspace }}\vcpkg_installed\${{ steps.triplet.outputs.lowercase }}\bin")

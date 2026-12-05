@@ -50,6 +50,41 @@ struct KeymapUploadProtocolTests {
     }
 }
 
+@Suite("Response timeout and opcode-echo checks")
+struct ResponseCheckTests {
+    @Test("COMMIT and ERASE get 5 s, everything else 1 s")
+    func timeouts() {
+        #expect(KeymapUploadProtocol.responseTimeoutMs(forRequest: KeymapUploadProtocol.commit(crc32: 1)) == 5000)
+        #expect(KeymapUploadProtocol.responseTimeoutMs(forRequest: KeymapUploadProtocol.erase()) == 5000)
+        #expect(KeymapUploadProtocol.responseTimeoutMs(forRequest: KeymapUploadProtocol.begin(totalLen: 1)) == 1000)
+        #expect(KeymapUploadProtocol.responseTimeoutMs(forRequest: KeymapUploadProtocol.chunk(offset: 0, data: [1][...])) == 1000)
+        #expect(KeymapUploadProtocol.responseTimeoutMs(forRequest: [0x05] + [UInt8](repeating: 0, count: 31)) == 1000)
+        #expect(KeymapUploadProtocol.responseTimeoutMs(forRequest: []) == 1000)
+    }
+
+    @Test("validate accepts an OK response echoing the opcode")
+    func echoOk() throws {
+        try KeymapUploadProtocol.validate(response: [0x00, 0x03], forRequest: KeymapUploadProtocol.commit(crc32: 0))
+    }
+
+    @Test("validate throws responseMismatch on a wrong echo")
+    func echoMismatch() {
+        #expect(throws: DeviceTransportError.responseMismatch(expected: 0x03, got: 0x02)) {
+            try KeymapUploadProtocol.validate(response: [0x00, 0x02], forRequest: KeymapUploadProtocol.commit(crc32: 0))
+        }
+    }
+
+    @Test("validate throws nak on error status or short response")
+    func nak() {
+        #expect(throws: DeviceTransportError.nak) {
+            try KeymapUploadProtocol.validate(response: [0x01, 0x03], forRequest: KeymapUploadProtocol.commit(crc32: 0))
+        }
+        #expect(throws: DeviceTransportError.nak) {
+            try KeymapUploadProtocol.validate(response: [0x00], forRequest: KeymapUploadProtocol.erase())
+        }
+    }
+}
+
 @Suite("KeymapUploader drives BEGIN/CHUNK.../COMMIT over a transport")
 struct KeymapUploaderTests {
     final class MockTransport: DeviceTransport {
@@ -58,7 +93,7 @@ struct KeymapUploaderTests {
         init(responses: [[UInt8]]) { self.responses = responses }
         func send(_ packet: [UInt8]) async throws -> [UInt8] {
             sent.append(packet)
-            return responses.isEmpty ? [0x00, 0x00] : responses.removeFirst()
+            return responses.isEmpty ? [0x00, packet[0]] : responses.removeFirst()
         }
     }
 

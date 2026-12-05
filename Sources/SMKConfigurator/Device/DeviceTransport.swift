@@ -11,6 +11,8 @@ enum DeviceTransportError: Error, Equatable {
     case noDeviceFound
     case nak
     case payloadTooLarge
+    /// Response byte 1 did not echo the request's opcode (stale/foreign response).
+    case responseMismatch(expected: UInt8, got: UInt8)
     case encodingFailed
     case transportFailure(String)
 }
@@ -65,12 +67,9 @@ enum KeymapUploader {
         }
 
         await progress?(.begin)
-        let beginResponse = try await transport.send(
-            KeymapUploadProtocol.begin(totalLen: UInt16(bytes.count))
-        )
-        guard KeymapUploadProtocol.isAck(beginResponse) else {
-            throw DeviceTransportError.nak
-        }
+        let beginRequest = KeymapUploadProtocol.begin(totalLen: UInt16(bytes.count))
+        let beginResponse = try await transport.send(beginRequest)
+        try KeymapUploadProtocol.validate(response: beginResponse, forRequest: beginRequest)
 
         let chunkCount = (bytes.count + KeymapUploadProtocol.maxChunkDataLength - 1)
             / KeymapUploadProtocol.maxChunkDataLength
@@ -79,22 +78,18 @@ enum KeymapUploader {
         while offset < bytes.count {
             let end = min(offset + KeymapUploadProtocol.maxChunkDataLength, bytes.count)
             await progress?(.chunk(index: chunkIndex, of: chunkCount))
-            let response = try await transport.send(
-                KeymapUploadProtocol.chunk(offset: UInt16(offset), data: bytes[offset..<end])
-            )
-            guard KeymapUploadProtocol.isAck(response) else {
-                throw DeviceTransportError.nak
-            }
+            let request = KeymapUploadProtocol.chunk(offset: UInt16(offset), data: bytes[offset..<end])
+            let response = try await transport.send(request)
+            try KeymapUploadProtocol.validate(response: response, forRequest: request)
             chunkIndex += 1
             offset = end
         }
 
         await progress?(.commit)
         let crc = KeymapUploadProtocol.crc32(bytes)
-        let commitResponse = try await transport.send(KeymapUploadProtocol.commit(crc32: crc))
-        guard KeymapUploadProtocol.isAck(commitResponse) else {
-            throw DeviceTransportError.nak
-        }
+        let commitRequest = KeymapUploadProtocol.commit(crc32: crc)
+        let commitResponse = try await transport.send(commitRequest)
+        try KeymapUploadProtocol.validate(response: commitResponse, forRequest: commitRequest)
     }
 
     /// The `CAPS` opcode (0x05, see `~/esp/SMK/Sources/SMKCore/
@@ -113,7 +108,8 @@ enum KeymapUploader {
         var packet = [UInt8](repeating: 0, count: KeymapUploadProtocol.packetLength)
         packet[0] = 0x05
         let response = try await transport.send(packet)
-        guard KeymapUploadProtocol.isAck(response), response.count >= 7 else {
+        try KeymapUploadProtocol.validate(response: response, forRequest: packet)
+        guard response.count >= 7 else {
             throw DeviceTransportError.nak
         }
         let macroBytes = Int(response[2]) | (Int(response[3]) << 8)
